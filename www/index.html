@@ -33,6 +33,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .painel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;padding:14px 16px}
 .vel{background:var(--card);border-radius:16px;padding:12px;text-align:center}
 .vel .big{font-size:clamp(64px,22vw,110px);font-weight:700;line-height:.95}
+.vel .lim{margin-top:6px;font:700 15px system-ui;color:var(--mut)}
+.vel.acima{background:#3a0a10}.vel.acima .big{color:#ff3b4f}.vel.acima .lim{color:#ff8a8a}
 .vel small,.prox small{color:var(--mut);font-size:13px;display:block}
 .prox{background:var(--card);border-radius:16px;padding:12px;border-left:6px solid var(--am)}
 .prox .num{font-size:clamp(40px,13vw,64px);font-weight:700;line-height:1;color:var(--am)}
@@ -41,7 +43,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #estado.ok{color:var(--ok)}#estado.erro{color:#ff6b6b}
 </style>
 <section class="painel">
-  <div class="vel"><small>Velocidade</small><div class="big" id="vel">--</div><small>km/h</small></div>
+  <div class="vel" id="velBox"><small>Velocidade</small><div class="big" id="vel">--</div><small>km/h</small><div class="lim" id="limTxt"></div></div>
   <div class="prox"><small>Próximo ponto</small><div class="num" id="proxKm">—</div><div class="nome" id="proxNome">Ligue o acompanhamento</div></div>
 </section>
 <p id="estado">GPS desligado.</p>
@@ -92,6 +94,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   <label>Situação<select id="eSit">
     <option value="confirmado">Confirmado</option><option value="a_confirmar">A confirmar</option><option value="desativada">Desativado (não avisar)</option></select></label>
   <button id="eSalvar" class="salvar">Salvar</button>
+  <button id="eComp">Enviar localização para alguém</button>
   <button id="ePos">Usar minha posição atual para este ponto</button>
   <button id="eApagar" class="perigo">Apagar este ponto</button>
   <button id="eFechar">Cancelar</button>
@@ -111,6 +114,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .lista{padding:14px 16px 10px}
 .lista h2{font-size:26px;margin:6px 0 2px}
 .lista p{margin:0 0 8px;color:var(--mut);font-size:14px}
+.pt .lado{display:grid;gap:8px;justify-items:end}
+.pt .comp{width:auto;min-height:40px;padding:4px 12px;font-size:14px;border-radius:999px}
 .pt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 8px;border-bottom:1px solid var(--line);cursor:pointer}
 .pt b{display:block;font-size:16px}
 .pt span{color:var(--mut);font-size:13px}
@@ -125,13 +130,18 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .cfg{margin:6px 16px 14px;padding:14px;border-radius:14px;background:var(--card);display:grid;gap:10px}
 .cfg h2{margin:0;font-size:22px}
 .cfg label{display:grid;gap:6px;color:var(--mut);font-size:14px}
-.cfg input{font:17px system-ui,sans-serif;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;min-height:50px}
+.cfg input,.cfg select{font:17px system-ui,sans-serif;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;min-height:50px}
 .cfg .dupla{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
 .cfg .dupla button{width:auto}
 </style>
 <section class="cfg">
   <h2>Ajustes</h2>
   <button id="bAtualizar" class="salvar">Atualizar o app (você tem a versão __VERSAO__)</button>
+  <label>Seu veículo<select id="cVeic"><option value="caminhao">Caminhão (usa o limite para pesados)</option><option value="carro">Carro</option></select></label>
+  <div class="dupla">
+    <label>Limite fora dos radares (km/h)<input id="cLim" type="number" inputmode="numeric" min="0" max="140" placeholder="Ex.: 80 — vazio = sem limite"></label>
+    <button id="bLim">Salvar</button>
+  </div>
   <div class="dupla">
     <label>Nome usado nos avisos<input id="cNome" maxlength="30" placeholder="Ex.: Tito"></label>
     <button id="bNome">Salvar</button>
@@ -234,7 +244,8 @@ function posicao(lat, lon, velMs, prec, dir) {
   const esperando = meus.filter(m => m.aguardando);
   if (esperando.length) { esperando.forEach(m => { if (/^Ponto marcado às \d\d:\d\d$/.test(m.nome)) m.nome += ` — ${cidadeDe(lat, lon)}`; m.lat = +lat.toFixed(6); m.lon = +lon.toFixed(6); m.rumo = rumoAtual != null ? Math.round(rumoAtual) : null; delete m.aguardando; est[m.id] = { d: 0, a1: true, a2: true }; });
     salvarTudo(); falar(esperando.length > 1 ? "Pontos gravados." : "Ponto gravado."); aviso("GPS achou o sinal: posição gravada."); }
-  $("vel").textContent = velMs != null && velMs >= 0 ? Math.round(velMs * 3.6) : "--";
+  const kmh = velMs != null && velMs >= 0 ? Math.round(velMs * 3.6) : null;
+  $("vel").textContent = kmh ?? "--";
   let melhor = null;
   for (const p of pontos) {
     const s = e(p.id);
@@ -243,10 +254,11 @@ function posicao(lat, lon, velMs, prec, dir) {
     if (d > r1 + 1000) { s.a1 = false; s.a2 = false; }
     if (d <= r1 && d > r2 && !s.a1 && chegando) { s.a1 = true; avisar(p, r1); }
     if (d <= r2 && !s.a2 && (chegando || ant == null)) { s.a2 = true; s.a1 = true; avisar(p, r2); }
-    s.d = d;
+    s.d = d; s.ch = chegando;
     if ((chegando && d < 50000 || d < 200) && (!melhor || d < est[melhor.id].d)) melhor = p;
   }
   proxId = melhor ? melhor.id : null;
+  mostrarLimite(kmh);
   $("proxKm").textContent = melhor ? kmTxt(est[melhor.id].d) : "—";
   $("proxNome").textContent = melhor ? melhor.nome : "Nenhum ponto à frente por perto";
   if (!simulando) { $("estado").className = "ok"; $("estado").textContent = `GPS ativo · precisão ${prec ? Math.round(prec) + " m" : "?"} · avisos ligados`; }
@@ -309,6 +321,7 @@ function abrir(id) {
 }
 function lims() { $("eLims").style.display = ["radar", "camera"].includes($("eTipo").value) ? "" : "none"; }
 $("eTipo").onchange = lims;
+$("eComp").onclick = () => editando && compartilhar(editando);
 $("eFechar").onclick = () => $("mEdit").classList.remove("on");
 function gravar(mud) {
   const p = editando;
@@ -353,6 +366,33 @@ $("bAtualizar").onclick = () => {
   setTimeout(() => { window.location.href = url; }, 600);
 };
 
+/* ---------- veículo e limite ---------- */
+let veiculo = guarda.get("veiculo", "caminhao"), limPadrao = guarda.get("limPadrao", null);
+$("cVeic").value = veiculo; $("cLim").value = limPadrao || "";
+$("cVeic").onchange = () => { veiculo = $("cVeic").value; guarda.set("veiculo", veiculo); aviso(veiculo === "carro" ? "Limites de carro." : "Limites de caminhão."); };
+$("bLim").onclick = () => { limPadrao = +$("cLim").value || null; guarda.set("limPadrao", limPadrao); aviso(limPadrao ? `Fora dos radares: limite de ${limPadrao} km/h.` : "Sem limite fora dos radares."); };
+const limDe = p => veiculo === "carro" ? (p.limCarro || p.limCam) : (p.limCam || p.limCarro);
+function mostrarLimite(kmh) {
+  let lim = null, onde = "";
+  for (const p of pontos) { const s = est[p.id]; const l = limDe(p);
+    if (!l || !s || s.d == null || !["radar", "camera"].includes(p.tipo)) continue;
+    if (s.d <= alcance(p)[0] && (s.ch || s.d < 200) && (lim == null || l < lim)) { lim = l; onde = "radar"; } }
+  if (lim == null && limPadrao) { lim = limPadrao; onde = "padrão"; }
+  $("limTxt").textContent = lim ? `Limite ${lim}` + (onde === "radar" ? " (radar)" : "") : "";
+  $("velBox").classList.toggle("acima", !!(lim && kmh != null && kmh > lim));
+}
+
+/* ---------- compartilhar ---------- */
+async function compartilhar(p) {
+  if (p.lat == null) { aviso("Este ponto ainda não tem posição para compartilhar."); return; }
+  const link = `https://maps.google.com/?q=${p.lat},${p.lon}`, texto = `${p.nome}\n${link}`;
+  try {
+    if (P.Share) { await P.Share.share({ title: p.nome, text: texto, dialogTitle: "Enviar localização" }); return; }
+    if (navigator.share) { await navigator.share({ title: p.nome, text: texto }); return; }
+  } catch (x) { if (String(x && x.message || x).match(/cancel/i)) return; }
+  window.location.href = "https://wa.me/?text=" + encodeURIComponent(texto);
+}
+
 /* ---------- testes ---------- */
 $("bVoz").onclick = () => { bip(); falar(saudacao() + "Radar a 3 quilômetros. Limite de 60 para caminhão."); };
 $("bSim").onclick = () => {
@@ -364,7 +404,7 @@ $("bSim").onclick = () => {
   const tick = setInterval(() => {
     posicao(alvo.lat - m * grau, alvo.lon, 22, 5, 0); m -= 150;
     if (m < -600) { clearInterval(tick); simulando = false; est = {}; ultimaPos = guardado.u; rumoAtual = guardado.r; proxId = null;
-      $("vel").textContent = "--"; $("proxKm").textContent = "—"; $("proxNome").textContent = "Aguardando o GPS…";
+      $("vel").textContent = "--"; $("limTxt").textContent = ""; $("velBox").classList.remove("acima"); $("proxKm").textContent = "—"; $("proxNome").textContent = "Aguardando o GPS…";
       $("estado").textContent = "Simulação terminada. Voltando ao GPS."; desenharLista(true); }
   }, 500);
 };
@@ -389,10 +429,12 @@ function desenharLista(forcar) {
   $("lista").innerHTML = lst.map(({ p, d }) => {
     const lim = p.limCam ? ` · ${p.limCam}${p.limCarro && +p.limCarro !== +p.limCam ? " caminhão / " + p.limCarro + " carro" : " km/h"}` : "";
     const info = [NOMES[p.tipo], p.via, p.cidade].filter(Boolean).join(" · ") + lim + (p.sentido === "um" ? " · um sentido só" : "") + (p.exata ? " · posição marcada" : "");
-    return `<div class="pt${p.id === proxId ? " prox" : ""}" data-id="${esc(p.id)}"><div><b>${esc(p.nome)}</b><span>${esc(info)}${p.nota ? "<br>" + esc(p.nota) : ""}${d != null ? "<br>Distância: " + kmTxt(d) : ""}</span></div>${etiqueta(p)}</div>`;
+    return `<div class="pt${p.id === proxId ? " prox" : ""}" data-id="${esc(p.id)}"><div><b>${esc(p.nome)}</b><span>${esc(info)}${p.nota ? "<br>" + esc(p.nota) : ""}${d != null ? "<br>Distância: " + kmTxt(d) : ""}</span></div><div class="lado">${etiqueta(p)}${p.lat != null ? '<button class="comp">Enviar</button>' : ""}</div></div>`;
   }).join("");
 }
-$("lista").onclick = ev => { const r = ev.target.closest(".pt"); if (r) abrir(r.dataset.id); };
+$("lista").onclick = ev => { const r = ev.target.closest(".pt"); if (!r) return;
+  if (ev.target.closest(".comp")) { const p = pontos.find(x => x.id === r.dataset.id); if (p) compartilhar(p); return; }
+  abrir(r.dataset.id); };
 
 /* ---------- mapa ---------- */
 let mapa = null, eu = null, camada = null;

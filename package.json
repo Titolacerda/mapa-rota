@@ -10,7 +10,8 @@
     "@capacitor/android": "7.6.11",
     "@capacitor/core": "7.6.11",
     "@capacitor/haptics": "7.0.5",
-    "leaflet": "1.9.4"
+    "leaflet": "1.9.4",
+    "@capacitor/share": "7.0.4"
   },
   "devDependencies": {
     "@capacitor/cli": "7.6.11"
