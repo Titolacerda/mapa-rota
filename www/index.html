@@ -110,7 +110,7 @@ button:focus-visible{outline:3px solid var(--am);outline-offset:2px}
 <section class="lista"><h2>Pontos da rota</h2><div id="lista"></div></section>
 <div class="rod">
   <button id="bExport">Ver posições marcadas (para mandar ao Claude)</button>
-  <p>Mapa © OpenStreetMap, CARTO. Posições sem marcação são aproximadas.</p>
+  <p>Mapa © Esri. Posições sem marcação são aproximadas.</p>
 </div>
 
 <script src="pontos.js"></script>
@@ -178,7 +178,7 @@ function posicao(lat, lon, velMs, prec) {
     if (s.perto && d > 400) { s.passou = true; s.perto = false; }
     if (d < 6000 && chegando || d < 300) s.passou = false;
     s.d = d;
-    if ((chegando || d < 300) && (!melhor || d < est[melhor.n].d)) melhor = p;
+    if ((chegando && d < 50000 || d < 300) && (!melhor || d < est[melhor.n].d)) melhor = p;
   }
   proxN = melhor ? melhor.n : null;
   $("proxKm").textContent = melhor ? kmTxt(est[melhor.n].d) : "—";
@@ -296,7 +296,7 @@ function moverMapa(lat, lon) {
 }
 try {
   mapa = L.map("mapa", { zoomControl: true, attributionControl: false });
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxZoom: 18, subdomains: "abcd" }).addTo(mapa);
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16 }).addTo(mapa);
   const comPos = pontos.filter(p => p.lat != null);
   L.polyline(comPos.map(p => [p.lat, p.lon]), { color: "#ffc72c", weight: 3, opacity: .6, dashArray: "6 8" }).addTo(mapa);
   mapa.fitBounds(comPos.map(p => [p.lat, p.lon]), { padding: [20, 20] });
