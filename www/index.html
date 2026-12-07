@@ -113,6 +113,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #mapa.leaflet-container{display:block;padding:0}
 .lista{padding:14px 16px 10px}
 .lista h2{font-size:26px;margin:6px 0 2px}
+#busca{width:100%;font:17px system-ui,sans-serif;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-height:52px;margin:8px 0 10px}
+.filtros{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:6px}
+.filtros button{flex:none;width:auto;min-height:40px;padding:4px 14px;border-radius:999px;font-size:15px}
+.filtros button.on{background:var(--am);color:#111;border-color:var(--am)}
 .lista p{margin:0 0 8px;color:var(--mut);font-size:14px}
 .pt .lado{display:grid;gap:8px;justify-items:end}
 .pt .comp{width:auto;min-height:40px;padding:4px 12px;font-size:14px;border-radius:999px}
@@ -125,7 +129,16 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .rod{color:var(--mut);font-size:13px;padding:6px 16px 30px}
 </style>
 <div id="mapa">Carregando mapa…</div>
-<section class="lista"><h2>Pontos</h2><p id="listaInfo">Toque num ponto para dar nome, mudar o tipo, corrigir ou apagar.</p><div id="lista"></div></section>
+<section class="lista"><h2>Pontos</h2>
+  <input id="busca" type="search" placeholder="Buscar por nome, cidade ou rodovia" autocomplete="off">
+  <div id="filtros" class="filtros">
+    <button data-f="todos" class="on">Todos</button><button data-f="meus">Meus</button><button data-f="radar">Radares</button>
+    <button data-f="pedagio">Pedágios</button><button data-f="balanca">Balanças</button><button data-f="policia">Polícia</button>
+    <button data-f="quebramola">Quebra-molas</button><button data-f="outro">Outros</button>
+  </div>
+  <p id="listaInfo">Toque num ponto para dar nome, mudar o tipo, corrigir ou apagar.</p><div id="lista"></div>
+  <button id="bMais" style="display:none;margin-top:12px">Mostrar mais</button>
+</section>
 <style>
 .cfg{margin:6px 16px 14px;padding:14px;border-radius:14px;background:var(--card);display:grid;gap:10px}
 .cfg h2{margin:0;font-size:22px}
@@ -419,13 +432,33 @@ function etiqueta(p) {
   if (p.situacao === "a_confirmar") return `<span class="tag t-conf">A confirmar</span>`;
   return `<span class="tag t-ok">Confirmado</span>`;
 }
-let ultLista = 0;
+let ultLista = 0, filtro = "todos", termo = "", limiteLista = 30;
+const norm = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function passaFiltro(p) {
+  if (filtro === "meus" && !p.meu) return false;
+  if (filtro === "radar" && !["radar", "camera"].includes(p.tipo)) return false;
+  if (filtro === "policia" && !["posto", "prf"].includes(p.tipo)) return false;
+  if (["pedagio", "balanca", "quebramola"].includes(filtro) && p.tipo !== filtro) return false;
+  if (filtro === "outro" && !["outro", "cidade"].includes(p.tipo)) return false;
+  if (!termo) return true;
+  const alvo = norm([p.nome, p.cidade, p.via, NOMES[p.tipo], p.nota].join(" "));
+  return termo.split(/\s+/).every(t => alvo.includes(t));
+}
+$("busca").oninput = () => { termo = norm($("busca").value.trim()); limiteLista = 30; desenharLista(true); };
+$("filtros").onclick = ev => { const b = ev.target.closest("button"); if (!b) return; filtro = b.dataset.f; limiteLista = 30;
+  for (const x of $("filtros").children) x.classList.toggle("on", x === b); desenharLista(true); };
+$("bMais").onclick = () => { limiteLista += 30; desenharLista(true); };
 function desenharLista(forcar) {
   const agora = Date.now(); if (!forcar && agora - ultLista < 3000) return; ultLista = agora;
   const a = ultimaPos && ultimaPos.atual;
-  const lst = pontos.map(p => ({ p, d: a && p.lat != null ? dist(a.lat, a.lon, p.lat, p.lon) : null }));
-  if (a) lst.sort((x, y) => (x.d ?? 1e12) - (y.d ?? 1e12));
-  $("listaInfo").textContent = (a ? "Do mais perto para o mais longe. " : "") + "Toque num ponto para dar nome, mudar o tipo, corrigir ou apagar.";
+  const todos = pontos.filter(passaFiltro).map(p => ({ p, d: a && p.lat != null ? dist(a.lat, a.lon, p.lat, p.lon) : null }));
+  if (a) todos.sort((x, y) => (x.d ?? 1e12) - (y.d ?? 1e12));
+  const lst = todos.slice(0, limiteLista);
+  const n = todos.length;
+  $("listaInfo").textContent = (termo || filtro !== "todos" ? (n ? `${n} ponto${n > 1 ? "s" : ""} encontrado${n > 1 ? "s" : ""}. ` : "Nenhum ponto encontrado. ") : `${n} pontos. `) +
+    (a ? "Do mais perto para o mais longe. " : "") + "Toque num ponto para editar.";
+  $("bMais").style.display = n > lst.length ? "" : "none";
+  $("bMais").textContent = `Mostrar mais (faltam ${n - lst.length})`;
   $("lista").innerHTML = lst.map(({ p, d }) => {
     const lim = p.limCam ? ` · ${p.limCam}${p.limCarro && +p.limCarro !== +p.limCam ? " caminhão / " + p.limCarro + " carro" : " km/h"}` : "";
     const info = [NOMES[p.tipo], p.via, p.cidade].filter(Boolean).join(" · ") + lim + (p.sentido === "um" ? " · um sentido só" : "") + (p.exata ? " · posição marcada" : "");
