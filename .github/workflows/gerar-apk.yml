@@ -46,8 +46,13 @@ jobs:
 
       - name: Usar sempre a mesma chave (permite atualizar sem desinstalar)
         run: |
-          mkdir -p ~/.android
-          cp debug.keystore ~/.android/debug.keystore
+          cat >> android/app/build.gradle <<'EOF'
+
+          android.signingConfigs.debug.storeFile = file("${rootDir}/../debug.keystore")
+          android.signingConfigs.debug.storePassword = "android"
+          android.signingConfigs.debug.keyAlias = "androiddebugkey"
+          android.signingConfigs.debug.keyPassword = "android"
+          EOF
 
       - name: Montar APK
         working-directory: android
@@ -55,6 +60,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk ../MapaRota.apk
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/apksigner verify --print-certs ../MapaRota.apk | grep SHA-256
 
       - name: Publicar APK para baixar no celular
         env:
