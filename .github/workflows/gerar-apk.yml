@@ -31,10 +31,18 @@ jobs:
           mkdir -p www/lib
           cp node_modules/leaflet/dist/leaflet.js node_modules/leaflet/dist/leaflet.css www/lib/
 
+      - name: Numerar a versão
+        run: sed -i "s/__VERSAO__/${{ github.run_number }}/" www/index.html
+
       - name: Criar projeto Android
         run: |
           npx cap add android
           npx cap sync android
+
+      - name: Número da versão no Android
+        run: |
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"${{ github.run_number }}\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
 
       - name: Usar sempre a mesma chave (permite atualizar sem desinstalar)
         run: |
@@ -54,5 +62,5 @@ jobs:
         run: |
           gh release create "v${{ github.run_number }}" MapaRota.apk \
             --title "Mapa da Rota v${{ github.run_number }}" \
-            --notes "Baixe o arquivo MapaRota.apk abaixo e instale no celular." \
+            --notes "Versão ${{ github.run_number }}. Baixe o arquivo MapaRota.apk abaixo e instale no celular." \
             --latest
