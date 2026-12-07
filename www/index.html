@@ -204,7 +204,10 @@ function posicao(lat, lon, velMs, prec, dir) {
   if (ultimaPos && dist(ultimaPos.lat, ultimaPos.lon, lat, lon) > 25) rumoAtual = rumo(ultimaPos.lat, ultimaPos.lon, lat, lon);
   if (dir != null && dir >= 0 && velMs > 3) rumoAtual = dir;
   if (!ultimaPos || dist(ultimaPos.lat, ultimaPos.lon, lat, lon) > 25) ultimaPos = { lat, lon };
-  ultimaPos.atual = { lat, lon, prec };
+  ultimaPos.atual = { lat, lon, prec, t: Date.now() };
+  const esperando = meus.filter(m => m.aguardando);
+  if (esperando.length) { esperando.forEach(m => { m.lat = +lat.toFixed(6); m.lon = +lon.toFixed(6); m.rumo = rumoAtual != null ? Math.round(rumoAtual) : null; delete m.aguardando; est[m.id] = { d: 0, a1: true, a2: true }; });
+    salvarTudo(); falar(esperando.length > 1 ? "Pontos gravados." : "Ponto gravado."); aviso("GPS achou o sinal: posição gravada."); }
   $("vel").textContent = velMs != null && velMs >= 0 ? Math.round(velMs * 3.6) : "--";
   let melhor = null;
   for (const p of pontos) {
@@ -256,13 +259,16 @@ $("bStart").onclick = () => (watcherId != null || webWatch != null) ? parar() : 
 
 /* ---------- marcar com um toque ---------- */
 $("bMarcar").onclick = () => {
-  const a = ultimaPos && ultimaPos.atual;
-  if (!a || simulando) { erroGps("Ligue o acompanhamento e espere o GPS achar sinal para marcar."); return; }
+  if (simulando) return;
+  const a = ultimaPos && ultimaPos.atual, recente = a && Date.now() - a.t < 120000;
   const h = new Date(), hora = h.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-  const p = { id: "u" + h.getTime(), tipo: "outro", nome: `Ponto marcado às ${hora}`, lat: +a.lat.toFixed(6), lon: +a.lon.toFixed(6),
-    rumo: rumoAtual != null ? Math.round(rumoAtual) : null, sentido: "ambos", situacao: "confirmado", criado: h.toLocaleString("pt-BR") };
-  meus.push(p); salvarTudo(); est[p.id] = { d: 0, a1: true, a2: true };
-  falar("Ponto marcado."); vibrar(); aviso(`Marcado: ${p.nome}. Depois toque nele na lista para dar nome.`);
+  const p = { id: "u" + h.getTime(), tipo: "outro", nome: `Ponto marcado às ${hora}`, lat: recente ? +a.lat.toFixed(6) : null, lon: recente ? +a.lon.toFixed(6) : null,
+    rumo: recente && rumoAtual != null ? Math.round(rumoAtual) : null, sentido: "ambos", situacao: "confirmado", criado: h.toLocaleString("pt-BR") };
+  if (!recente) p.aguardando = true;
+  meus.push(p); salvarTudo(); est[p.id] = { d: 0, a1: true, a2: true }; vibrar();
+  if (recente) { falar("Ponto marcado."); aviso(`Marcado: ${p.nome}. Depois toque nele na lista para dar nome.`); }
+  else { falar("Ponto anotado. Gravo a posição assim que o GPS achar o sinal."); aviso("Ponto anotado. A posição entra quando o GPS achar o sinal.");
+    if (watcherId == null && webWatch == null) iniciar(); }
 };
 
 /* ---------- editar ---------- */
@@ -328,6 +334,7 @@ $("bSim").onclick = () => {
 
 /* ---------- lista ---------- */
 function etiqueta(p) {
+  if (p.aguardando) return `<span class="tag t-conf">Esperando GPS</span>`;
   if (p.meu) return `<span class="tag t-meu">Meu ponto</span>`;
   if (p.tipo === "cidade") return `<span class="tag t-ok">Cidade</span>`;
   if (p.lat == null) return `<span class="tag t-off">Sem posição</span>`;
