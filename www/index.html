@@ -31,7 +31,7 @@ button:focus-visible{outline:3px solid var(--am);outline-offset:2px}
 .sent button.on{background:#fff;color:var(--verde);border-color:#fff}
 </style>
 <header class="top">
-  <h1 id="titulo">TAUBATÉ → BAMBUÍ</h1>
+  <small id="versao" style="float:right;opacity:.7;font-size:13px">versão 3</small><h1 id="titulo">TAUBATÉ → BAMBUÍ</h1>
   <div class="sent">
     <button id="bIda" class="on">Ida</button>
     <button id="bVolta">Volta</button>
@@ -231,7 +231,10 @@ $("bSim").onclick = () => {
   const tick = setInterval(() => {
     posicao(alvo.lat - m * grau, alvo.lon, 22, 5);
     m -= passo;
-    if (m < -600) { clearInterval(tick); simulando = false; $("estado").textContent = "Simulação terminada."; }
+    if (m < -600) { clearInterval(tick); simulando = false; ultimaPos = null; proxN = null;
+      Object.values(est).forEach(s => { s.d = null; s.a3 = s.a5 = s.passou = s.perto = false; });
+      $("vel").textContent = "--"; $("proxKm").textContent = "—"; $("proxNome").textContent = "Simulação terminada. Aguardando o GPS…";
+      $("estado").textContent = "Simulação terminada. Voltando ao GPS."; desenharLista(); }
   }, 500);
 };
 
