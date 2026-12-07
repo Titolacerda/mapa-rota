@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mapa da Rota</title>
+<link rel="stylesheet" href="lib/leaflet.css" onerror="this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'">
+<style>
+/* VOICE: painel de cabine, direto, letras grandes para olhar de relance
+   IDEA: placa de rodovia brasileira (verde, branco, amarelo de advertência)
+   PICTURE: velocidade enorme + próximo ponto com km restantes
+   COLOUR: fundo quase preto, verde placa #0b6b3a, amarelo #ffc72c, vermelho #e4002b
+   TYPE: Barlow Condensed para números e títulos, Barlow para texto */
+:root{--bg:#0c0f0d;--card:#161b18;--line:#2a322d;--ink:#f2f5f3;--mut:#9aa69f;--verde:#0b6b3a;--ok:#3ccf7a;--am:#ffc72c;--red:#e4002b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,.big,.num{font-family:"Barlow Condensed",Barlow,system-ui,sans-serif}
+.wrap{padding:14px 16px}
+button{font:600 17px/1 Barlow,system-ui,sans-serif;min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 16px;width:100%}
+button:focus-visible{outline:3px solid var(--am);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--verde);padding:14px 16px 12px;border-bottom:4px solid #fff}
+.top h1{margin:0;font-size:30px;line-height:1.05;letter-spacing:.5px}
+.sent{display:flex;gap:8px;margin-top:10px}
+.sent button{min-height:44px;background:rgba(0,0,0,.25);border-color:rgba(255,255,255,.35)}
+.sent button.on{background:#fff;color:var(--verde);border-color:#fff}
+</style>
+<header class="top">
+  <h1 id="titulo">TAUBATÉ → BAMBUÍ</h1>
+  <div class="sent">
+    <button id="bIda" class="on">Ida</button>
+    <button id="bVolta">Volta</button>
+  </div>
+</header>
+
+<style>
+.painel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;padding:14px 16px}
+.vel{background:var(--card);border-radius:16px;padding:12px;text-align:center}
+.vel .big{font-size:clamp(64px,22vw,110px);font-weight:700;line-height:.95}
+.vel small,.prox small{color:var(--mut);font-size:13px;display:block}
+.prox{background:var(--card);border-radius:16px;padding:12px;border-left:6px solid var(--am)}
+.prox .num{font-size:clamp(40px,13vw,64px);font-weight:700;line-height:1;color:var(--am)}
+.prox .nome{font-weight:600;font-size:17px;margin-top:4px}
+#estado{margin:0 16px;padding:10px 12px;border-radius:10px;background:var(--card);color:var(--mut);font-size:15px}
+#estado.ok{color:var(--ok)}#estado.erro{color:#ff6b6b}
+</style>
+<section class="painel">
+  <div class="vel"><small>Velocidade</small><div class="big" id="vel">--</div><small>km/h</small></div>
+  <div class="prox"><small>Próximo ponto</small><div class="num" id="proxKm">—</div><div class="nome" id="proxNome">Ligue o acompanhamento</div></div>
+</section>
+<p id="estado">GPS desligado.</p>
+
+<style>
+.acoes{display:grid;gap:10px;padding:14px 16px}
+.acoes .dupla{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#bStart{background:var(--am);color:#111;border:0;font-size:19px;min-height:60px}
+#bStart.parar{background:var(--red);color:#fff}
+</style>
+<section class="acoes">
+  <button id="bStart">Iniciar acompanhamento</button>
+  <div class="dupla"><button id="bVoz">Testar a voz</button><button id="bSim">Simular aproximação</button></div>
+  <button id="bMarcar">Marcar ponto aqui (posição exata)</button>
+</section>
+
+<style>
+#alerta{position:fixed;left:0;right:0;top:0;padding:calc(18px + env(safe-area-inset-top)) 16px 18px;background:var(--red);color:#fff;font:700 24px/1.15 "Barlow Condensed",system-ui,sans-serif;text-align:center;transform:translateY(-110%);transition:transform .25s;z-index:2000}
+#alerta.on{transform:none}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:flex-end;z-index:1500}
+.modal.on{display:flex}
+.modal .box{background:var(--card);width:100%;padding:18px 16px calc(18px + env(safe-area-inset-bottom));border-radius:18px 18px 0 0;display:grid;gap:12px}
+.modal select,.modal textarea{font:16px Barlow,system-ui,sans-serif;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;width:100%}
+.modal textarea{height:160px}
+</style>
+<div id="alerta"></div>
+<div class="modal" id="mMarcar"><div class="box">
+  <h2 style="margin:0">Marcar ponto aqui</h2>
+  <p style="margin:0;color:var(--mut)">Grava a sua posição atual como a posição exata do ponto escolhido. Use quando estiver passando por ele.</p>
+  <select id="selPonto"></select>
+  <button id="bMarcarOk" style="background:var(--am);color:#111;border:0">Gravar posição</button>
+  <button id="bMarcarX">Cancelar</button>
+</div></div>
+<div class="modal" id="mExport"><div class="box">
+  <h2 style="margin:0">Posições marcadas</h2>
+  <p style="margin:0;color:var(--mut)">Copie este texto e mande para o Claude, para ele gravar no app.</p>
+  <textarea id="txtExport" readonly></textarea>
+  <button id="bCopiar">Copiar</button>
+  <button id="bExportX">Fechar</button>
+</div></div>
+
+<style>
+#mapa{height:300px;margin:0 16px;border-radius:14px;background:#1d2420}
+.lista{padding:14px 16px 30px}
+.lista h2{font-size:26px;margin:6px 0 10px}
+.pt{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.pt .n{font:700 20px "Barlow Condensed",system-ui;color:var(--mut);text-align:center}
+.pt b{display:block;font-size:16px}
+.pt span{color:var(--mut);font-size:13px}
+.tag{font:700 12px Barlow,system-ui;padding:4px 8px;border-radius:999px;white-space:nowrap}
+.t-ok{background:#123d25;color:var(--ok)}.t-conf{background:#3d3112;color:var(--am)}.t-off{background:#2a2a2a;color:#aaa}.t-sem{background:#3d1218;color:#ff8a8a}
+.pt.passou{opacity:.45}.pt.prox{background:#2b2410;border-radius:10px}
+.rod{color:var(--mut);font-size:13px;padding:0 16px 30px}
+.rod button{margin-top:10px}
+</style>
+<div id="mapa"></div>
+<section class="lista"><h2>Pontos da rota</h2><div id="lista"></div></section>
+<div class="rod">
+  <button id="bExport">Ver posições marcadas (para mandar ao Claude)</button>
+  <p>Mapa © OpenStreetMap, CARTO. Posições sem marcação são aproximadas.</p>
+</div>
+
+<script src="pontos.js"></script>
+<script src="lib/leaflet.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const C = window.Capacitor, NATIVO = !!(C && C.isNativePlatform && C.isNativePlatform());
+const P = (NATIVO && C.Plugins) || {};
+const guarda = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+                 set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+
+const marcadas = guarda.get("marcadas", {});
+const pontos = window.PONTOS.map(p => marcadas[p.n] ? { ...p, lat: marcadas[p.n].lat, lon: marcadas[p.n].lon, exata: true } : { ...p });
+let sentido = guarda.get("sentido", "ida");
+const est = {}; pontos.forEach(p => est[p.n] = { d: null, a3: false, a5: false, passou: false });
+let ultimaPos = null, watcherId = null, webWatch = null, simulando = false, proxN = null;
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function dist(a, b, c, d) { const R = 6371000, r = Math.PI / 180, x = (c - a) * r, y = (d - b) * r;
+  const h = Math.sin(x / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(y / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
+const ativo = p => p.tipo !== "cidade" && p.situacao !== "desativada" && p.lat != null && (p.sentido === "ambos" || p.sentido === sentido);
+const kmTxt = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace(".", ",") + " km" : Math.round(m / 10) * 10 + " m";
+
+/* ---------- voz, vibração, som ---------- */
+function falar(t) {
+  if (P.TextToSpeech) { P.TextToSpeech.speak({ text: t, lang: "pt-BR", rate: 1.0, volume: 1.0, category: "playback" }).catch(() => {}); return; }
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "pt-BR"; speechSynthesis.speak(u); } catch (e) {}
+}
+function vibrar() { if (P.Haptics) P.Haptics.vibrate({ duration: 700 }).catch(() => {}); else try { navigator.vibrate([400, 150, 400]); } catch (e) {} }
+let actx = null;
+function bip() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); [0, .25].forEach(t => {
+  const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 1150; o.connect(g); g.connect(actx.destination);
+  g.gain.setValueAtTime(.35, actx.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, actx.currentTime + t + .2);
+  o.start(actx.currentTime + t); o.stop(actx.currentTime + t + .22); }); } catch (e) {} }
+
+function frase(p, m) {
+  const a = m >= 1000 ? "a 3 quilômetros" : "a 500 metros";
+  const lim = p.limCam ? (p.limCarro && p.limCarro !== p.limCam ? `Limite de ${p.limCam} para caminhão.` : `Limite de ${p.limCam}.`) : "";
+  const dúvida = p.situacao === "a_confirmar";
+  const nome = { radar: dúvida ? "Possível radar" : "Radar", camera: "Câmera de velocidade", pedagio: "Pedágio",
+    balanca: "Balança", posto: "Posto policial", prf: "Posto da Polícia Rodoviária Federal" }[p.tipo] || p.nome;
+  return `Atenção, Tito. ${nome} ${a}. ${lim}`.trim();
+}
+let tAlerta = null;
+function avisar(p, m) {
+  const t = frase(p, m); falar(t); vibrar(); bip();
+  const el = $("alerta"); el.textContent = t.replace("Atenção, Tito. ", ""); el.classList.add("on");
+  clearTimeout(tAlerta); tAlerta = setTimeout(() => el.classList.remove("on"), 7000);
+}
+
+/* ---------- processamento de cada posição ---------- */
+function posicao(lat, lon, velMs, prec) {
+  ultimaPos = { lat, lon, prec };
+  $("vel").textContent = velMs != null && velMs >= 0 ? Math.round(velMs * 3.6) : "--";
+  let melhor = null;
+  for (const p of pontos) {
+    const s = est[p.n];
+    if (!ativo(p)) { s.d = null; continue; }
+    const d = dist(lat, lon, p.lat, p.lon), ant = s.d, chegando = ant != null && d < ant - 3;
+    if (d > 4000) { s.a3 = false; s.a5 = false; }
+    if (d <= 3000 && d > 500 && !s.a3 && chegando) { s.a3 = true; avisar(p, 3000); }
+    if (d <= 500 && !s.a5 && (chegando || ant == null)) { s.a5 = true; s.a3 = true; avisar(p, 500); }
+    if (d < 300) s.perto = true;
+    if (s.perto && d > 400) { s.passou = true; s.perto = false; }
+    if (d < 6000 && chegando || d < 300) s.passou = false;
+    s.d = d;
+    if ((chegando || d < 300) && (!melhor || d < est[melhor.n].d)) melhor = p;
+  }
+  proxN = melhor ? melhor.n : null;
+  $("proxKm").textContent = melhor ? kmTxt(est[melhor.n].d) : "—";
+  $("proxNome").textContent = melhor ? melhor.nome : "Nenhum ponto à frente por perto";
+  if (!simulando) { $("estado").className = "ok"; $("estado").textContent = `GPS ativo · precisão ${prec ? Math.round(prec) + " m" : "?"} · avisos ligados`; }
+  moverMapa(lat, lon); desenharLista();
+}
+
+/* ---------- GPS ---------- */
+async function iniciar() {
+  $("estado").className = ""; $("estado").textContent = "Pedindo permissão de localização…";
+  if (NATIVO && P.BackgroundGeolocation) {
+    try {
+      watcherId = await P.BackgroundGeolocation.addWatcher({ backgroundTitle: "Mapa da Rota", backgroundMessage: "Avisando radares, pedágios e balanças.",
+        requestPermissions: true, stale: false, distanceFilter: 10 }, (loc, err) => {
+          if (err) { erroGps(err.code === "NOT_AUTHORIZED" ? "Localização negada. Toque de novo em Iniciar e permita." : "Sinal de GPS fraco, continuo tentando.");
+            if (err.code === "NOT_AUTHORIZED") parar(); return; }
+          if (loc && !simulando) posicao(loc.latitude, loc.longitude, loc.speed, loc.accuracy);
+        });
+    } catch (e) { erroGps("Não consegui ligar o GPS: " + (e.message || e)); return; }
+    if (P.KeepAwake) P.KeepAwake.keepAwake().catch(() => {});
+  } else if (navigator.geolocation) {
+    webWatch = navigator.geolocation.watchPosition(g => { if (!simulando) posicao(g.coords.latitude, g.coords.longitude, g.coords.speed, g.coords.accuracy); },
+      e => erroGps(e.code === 1 ? "Localização bloqueada neste navegador." : "Sinal de GPS fraco, continuo tentando."),
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+  } else { erroGps("Este aparelho não tem GPS disponível."); return; }
+  $("bStart").textContent = "Parar acompanhamento"; $("bStart").classList.add("parar");
+  $("estado").textContent = "Procurando sinal de GPS…";
+}
+function parar() {
+  if (watcherId != null && P.BackgroundGeolocation) P.BackgroundGeolocation.removeWatcher({ id: watcherId }).catch(() => {});
+  if (webWatch != null) navigator.geolocation.clearWatch(webWatch);
+  if (P.KeepAwake) P.KeepAwake.allowSleep().catch(() => {});
+  watcherId = webWatch = null;
+  $("bStart").textContent = "Iniciar acompanhamento"; $("bStart").classList.remove("parar");
+  $("estado").className = ""; $("estado").textContent = "GPS desligado.";
+}
+function erroGps(t) { $("estado").className = "erro"; $("estado").textContent = t; }
+$("bStart").onclick = () => (watcherId != null || webWatch != null) ? parar() : iniciar();
+
+/* ---------- testes ---------- */
+$("bVoz").onclick = () => { bip(); falar("Atenção, Tito. Radar a 3 quilômetros. Limite de 60 para caminhão."); };
+$("bSim").onclick = () => {
+  if (simulando) return;
+  const alvo = pontos.find(p => ativo(p) && p.tipo === "radar") || pontos.find(ativo);
+  if (!alvo) return;
+  simulando = true; Object.values(est).forEach(s => { s.d = null; s.a3 = s.a5 = false; });
+  $("estado").className = ""; $("estado").textContent = "Simulando aproximação de: " + alvo.nome;
+  let m = 3600; const passo = 150, grau = 1 / 111320;
+  const tick = setInterval(() => {
+    posicao(alvo.lat - m * grau, alvo.lon, 22, 5);
+    m -= passo;
+    if (m < -600) { clearInterval(tick); simulando = false; $("estado").textContent = "Simulação terminada."; }
+  }, 500);
+};
+
+/* ---------- marcar posição exata ---------- */
+$("bMarcar").onclick = () => {
+  if (!ultimaPos || simulando) { erroGps("Ligue o acompanhamento e espere o GPS achar sinal para marcar."); return; }
+  const ord = pontos.filter(p => p.tipo !== "cidade").map(p => ({ p, d: p.lat != null ? dist(ultimaPos.lat, ultimaPos.lon, p.lat, p.lon) : Infinity }));
+  const pad = proxN || (ord.find(o => o.p.lat == null) || ord[0]).p.n;
+  $("selPonto").innerHTML = ord.map(o => `<option value="${o.p.n}"${o.p.n === pad ? " selected" : ""}>${o.p.n}. ${esc(o.p.nome)}${o.p.lat == null ? " (sem posição)" : ""}</option>`).join("");
+  $("mMarcar").classList.add("on");
+};
+$("bMarcarX").onclick = () => $("mMarcar").classList.remove("on");
+$("bMarcarOk").onclick = () => {
+  const n = +$("selPonto").value, p = pontos.find(x => x.n === n);
+  p.lat = +ultimaPos.lat.toFixed(6); p.lon = +ultimaPos.lon.toFixed(6); p.exata = true;
+  marcadas[n] = { lat: p.lat, lon: p.lon, em: new Date().toLocaleString("pt-BR") }; guarda.set("marcadas", marcadas);
+  $("mMarcar").classList.remove("on"); falar("Ponto " + n + " gravado."); marcar(); desenharLista();
+};
+$("bExport").onclick = () => { $("txtExport").value = JSON.stringify(marcadas, null, 1) || "{}"; $("mExport").classList.add("on"); };
+$("bExportX").onclick = () => $("mExport").classList.remove("on");
+$("bCopiar").onclick = () => { const t = $("txtExport"); t.select(); try { navigator.clipboard.writeText(t.value).catch(() => document.execCommand("copy")); } catch (e) { document.execCommand("copy"); } $("bCopiar").textContent = "Copiado"; };
+
+/* ---------- sentido ---------- */
+function setSentido(s) { sentido = s; guarda.set("sentido", s);
+  $("bIda").classList.toggle("on", s === "ida"); $("bVolta").classList.toggle("on", s === "volta");
+  $("titulo").textContent = s === "ida" ? "TAUBATÉ → BAMBUÍ" : "BAMBUÍ → TAUBATÉ";
+  Object.values(est).forEach(x => { x.d = null; x.a3 = x.a5 = x.passou = false; }); desenharLista(); }
+$("bIda").onclick = () => setSentido("ida"); $("bVolta").onclick = () => setSentido("volta");
+
+/* ---------- lista ---------- */
+function etiqueta(p) {
+  if (p.tipo === "cidade") return `<span class="tag t-ok">${p.n === 1 ? "Início" : "Destino"}</span>`;
+  if (p.lat == null) return `<span class="tag t-sem">Sem posição</span>`;
+  if (p.situacao === "desativada") return `<span class="tag t-off">Desativada</span>`;
+  if (p.sentido !== "ambos" && p.sentido !== sentido) return `<span class="tag t-off">Só na ${p.sentido}</span>`;
+  if (p.situacao === "a_confirmar") return `<span class="tag t-conf">A confirmar</span>`;
+  return `<span class="tag t-ok">Confirmado</span>`;
+}
+function desenharLista() {
+  const ordem = sentido === "ida" ? pontos : [...pontos].reverse();
+  $("lista").innerHTML = ordem.map(p => {
+    const s = est[p.n], lim = p.limCam ? ` · ${p.limCam}${p.limCarro && p.limCarro !== p.limCam ? " caminhão / " + p.limCarro + " carro" : " km/h"}` : "";
+    const info = [p.via, p.cidade].filter(Boolean).join(" · ") + lim + (p.exata ? " · posição marcada" : "");
+    return `<div class="pt${s.passou ? " passou" : ""}${p.n === proxN ? " prox" : ""}"><div class="n">${p.n}</div>
+      <div><b>${esc(p.nome)}</b><span>${esc(info)}${p.nota ? "<br>" + esc(p.nota) : ""}${s.d != null ? "<br>Distância: " + kmTxt(s.d) : ""}</span></div>${etiqueta(p)}</div>`;
+  }).join("");
+}
+
+/* ---------- mapa ---------- */
+let mapa = null, eu = null, camada = null;
+function marcar() {
+  if (!mapa) return; if (camada) camada.remove();
+  const cor = { radar: "#e4002b", camera: "#e4002b", pedagio: "#ffc72c", balanca: "#4da3ff", posto: "#ffffff", prf: "#ffffff", cidade: "#3ccf7a" };
+  camada = L.layerGroup(pontos.filter(p => p.lat != null).map(p => L.circleMarker([p.lat, p.lon], { radius: p.tipo === "cidade" ? 9 : 7,
+    color: "#000", weight: 2, fillColor: cor[p.tipo] || "#fff", fillOpacity: p.situacao === "desativada" ? .3 : 1 }).bindPopup(`${p.n}. ${esc(p.nome)}`))).addTo(mapa);
+}
+function moverMapa(lat, lon) {
+  if (!mapa) return;
+  if (!eu) eu = L.circleMarker([lat, lon], { radius: 11, color: "#fff", weight: 3, fillColor: "#2f80ff", fillOpacity: 1 }).addTo(mapa);
+  else eu.setLatLng([lat, lon]);
+  mapa.panTo([lat, lon], { animate: false });
+}
+try {
+  mapa = L.map("mapa", { zoomControl: true, attributionControl: false });
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxZoom: 18, subdomains: "abcd" }).addTo(mapa);
+  const comPos = pontos.filter(p => p.lat != null);
+  L.polyline(comPos.map(p => [p.lat, p.lon]), { color: "#ffc72c", weight: 3, opacity: .6, dashArray: "6 8" }).addTo(mapa);
+  mapa.fitBounds(comPos.map(p => [p.lat, p.lon]), { padding: [20, 20] });
+  marcar();
+} catch (e) { $("mapa").textContent = "Mapa indisponível sem internet — os avisos continuam funcionando."; }
+
+setSentido(sentido);
+}
+</script>
+</body>
+</html>

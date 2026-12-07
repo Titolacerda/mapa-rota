@@ -1,0 +1,8 @@
+{
+  "appId": "br.com.nutrevale.maparota",
+  "appName": "Mapa da Rota",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}
