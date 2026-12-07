@@ -121,6 +121,22 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 </style>
 <div id="mapa">Carregando mapa…</div>
 <section class="lista"><h2>Pontos</h2><p id="listaInfo">Toque num ponto para dar nome, mudar o tipo, corrigir ou apagar.</p><div id="lista"></div></section>
+<style>
+.cfg{margin:6px 16px 14px;padding:14px;border-radius:14px;background:var(--card);display:grid;gap:10px}
+.cfg h2{margin:0;font-size:22px}
+.cfg label{display:grid;gap:6px;color:var(--mut);font-size:14px}
+.cfg input{font:17px system-ui,sans-serif;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;min-height:50px}
+.cfg .dupla{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+.cfg .dupla button{width:auto}
+</style>
+<section class="cfg">
+  <h2>Ajustes</h2>
+  <button id="bAtualizar" class="salvar">Atualizar o app (você tem a versão __VERSAO__)</button>
+  <div class="dupla">
+    <label>Nome usado nos avisos<input id="cNome" maxlength="30" placeholder="Ex.: Tito"></label>
+    <button id="bNome">Salvar</button>
+  </div>
+</section>
 <div class="rod">
   <button id="bExport">Copiar meus pontos (para mandar ao Claude)</button>
   <p>Mapa © Esri. Pontos sem posição marcada podem estar alguns quilômetros fora do lugar.</p>
@@ -189,12 +205,12 @@ function frase(p, m) {
   let nome = { radar: p.situacao === "a_confirmar" ? "Possível radar" : "Radar", camera: "Câmera de velocidade", pedagio: "Pedágio", balanca: "Balança",
     posto: "Posto policial", prf: "Posto da Polícia Rodoviária Federal", quebramola: "Quebra-molas" }[p.tipo];
   if (!nome) nome = p.nome;
-  return `Atenção, Tito. ${nome} a ${falaDist(m)}. ${lim}`.trim();
+  return `${saudacao()}${nome} a ${falaDist(m)}. ${lim}`.trim();
 }
 let tA = null, tV = null;
 function avisar(p, m) {
   const t = frase(p, m); falar(t); vibrar(); bip();
-  $("alerta").textContent = t.replace("Atenção, Tito. ", ""); $("alerta").classList.add("on");
+  $("alerta").textContent = t.replace(saudacao(), ""); $("alerta").classList.add("on");
   clearTimeout(tA); tA = setTimeout(() => $("alerta").classList.remove("on"), 7000);
 }
 function aviso(t) { $("aviso").textContent = t; $("aviso").classList.add("on"); clearTimeout(tV); tV = setTimeout(() => $("aviso").classList.remove("on"), 4000); }
@@ -316,8 +332,19 @@ $("bExport").onclick = () => { $("txtExport").value = JSON.stringify({ meus, aju
 $("bExportX").onclick = () => $("mExport").classList.remove("on");
 $("bCopiar").onclick = () => { const t = $("txtExport"); t.select(); try { navigator.clipboard.writeText(t.value).catch(() => document.execCommand("copy")); } catch (x) { document.execCommand("copy"); } $("bCopiar").textContent = "Copiado"; };
 
+/* ---------- nome e atualização ---------- */
+let nomeUsuario = guarda.get("nome", "Tito");
+const saudacao = () => nomeUsuario ? `Atenção, ${nomeUsuario}. ` : "Atenção. ";
+$("cNome").value = nomeUsuario;
+$("bNome").onclick = () => { nomeUsuario = $("cNome").value.trim(); guarda.set("nome", nomeUsuario); falar(saudacao() + "Nome salvo."); aviso(nomeUsuario ? `Os avisos vão chamar você de ${nomeUsuario}.` : "Os avisos vão sair sem nome."); };
+$("bAtualizar").onclick = () => {
+  aviso("Abrindo o download da versão mais nova. Quando baixar, toque no arquivo e em Atualizar.");
+  const url = "https://github.com/Titolacerda/mapa-rota/releases/latest/download/MapaRota.apk?baixar=" + Date.now();
+  setTimeout(() => { window.location.href = url; }, 600);
+};
+
 /* ---------- testes ---------- */
-$("bVoz").onclick = () => { bip(); falar("Atenção, Tito. Radar a 3 quilômetros. Limite de 60 para caminhão."); };
+$("bVoz").onclick = () => { bip(); falar(saudacao() + "Radar a 3 quilômetros. Limite de 60 para caminhão."); };
 $("bSim").onclick = () => {
   if (simulando) return;
   const alvo = pontos.find(p => p.tipo === "radar" && p.lat != null && p.sentido === "ambos" && p.situacao !== "desativada"); if (!alvo) return;
