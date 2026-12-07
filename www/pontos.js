@@ -28,5 +28,7 @@ window.PONTOS = [
   { n: 20, tipo: "radar", nome: "Radar BR-381, km 274,1", via: "BR-381 Fernão Dias", km: 274.1, sentido: "ambos", situacao: "a_confirmar", lat: null, lon: null },
   { n: 21, tipo: "radar", nome: "Radar BR-381, km 287,8", via: "BR-381 Fernão Dias", km: 287.8, sentido: "ambos", situacao: "a_confirmar", lat: null, lon: null },
   { n: 22, tipo: "radar", nome: "Radar BR-381, km 315,4", via: "BR-381 Fernão Dias", km: 315.4, sentido: "ambos", situacao: "a_confirmar", lat: null, lon: null },
+  { n: 24, tipo: "radar", nome: "Radar MG-235, km 75,2 — São Gotardo", via: "MG-235", km: 75.2, cidade: "São Gotardo", limCam: 60, limCarro: 60, nota: "Fonte: DER-MG. Posição estimada — confirme ou corrija ao passar.", sentido: "ambos", situacao: "a_confirmar", lat: -19.3050, lon: -46.0400 },
+  { n: 25, tipo: "cidade", nome: "São Gotardo", via: "MG-235", cidade: "São Gotardo", sentido: "ambos", situacao: "confirmado", lat: -19.3110, lon: -46.0490 },
   { n: 23, tipo: "cidade", nome: "Bambuí — destino", via: "BR-354", cidade: "Bambuí", sentido: "ambos", situacao: "confirmado", lat: -20.0066, lon: -45.9772 }
 ];
